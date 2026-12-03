@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <div>
+      <h1>Token Launch Radar</h1>
+      <p class="tagline">Protocols that record no token yet, priced as if they launched today — and how to farm each one.</p>
+    </div>
+  </div>
+  <div class="stats" id="stats" aria-label="Radar coverage"></div>
+</header>
+
+<section class="method" id="method">
+  <button class="method-toggle" id="methodToggle" aria-expanded="false">How this radar works — the value model, in the open</button>
+  <div class="method-body" id="methodBody" hidden></div>
+</section>
+
+<section class="controls" aria-label="Board controls">
+  <label class="ctl grow">Search
+    <input id="q" type="search" placeholder="Protocol name or slug" autocomplete="off">
+  </label>
+  <label class="ctl">Category
+    <select id="fCategory"><option value="">All categories</option></select>
+  </label>
+  <label class="ctl">Chain
+    <select id="fChain"><option value="">All chains</option></select>
+  </label>
+  <label class="ctl check">
+    <input id="fWatch" type="checkbox"> Watchlist only
+  </label>
+  <label class="ctl">Sort
+    <select id="fSort">
+      <option value="rank">Implied value</option>
+      <option value="tvl">TVL</option>
+      <option value="growth">7d growth</option>
+      <option value="age">Time without a token</option>
+      <option value="multiple">Category multiple</option>
+    </select>
+  </label>
+  <p class="count" id="count"></p>
+</section>
+
+<main>
+  <table class="board" id="board">
+    <thead>
+      <tr>
+        <th data-key="rank" class="num">Rank</th>
+        <th data-key="name">Protocol</th>
+        <th data-key="category">Category</th>
+        <th data-key="tvl" class="num">TVL</th>
+        <th data-key="growth" class="num">7d</th>
+        <th data-key="age" class="num">No token for</th>
+        <th data-key="implied" class="num">Implied value</th>
+        <th data-key="multiple" class="num">x TVL</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <aside class="detail" id="detail" aria-label="Protocol detail"></aside>
+
+  <section class="live" id="live">
+    <h2>Already launched — the yardsticks, not the targets</h2>
+    <p class="live-note">These protocols already have a token. The radar never ranks them; their real market-cap-to-TVL ratios are what prices the board above. Medians per category are in “How this radar works”.</p>
+    <table class="board mini">
+      <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">x TVL</th><th>Symbol</th></tr></thead>
+      <tbody id="liveRows"></tbody>
+    </table>
+  </section>
+</main>
+
+<footer class="foot" id="foot"></footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
