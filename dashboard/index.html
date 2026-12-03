@@ -70,6 +70,13 @@
     <span class="count" id="count"></span>
   </div>
 
+  <div class="scenario" aria-label="Farm scenario explorer">
+    <span class="scenario-label">Farm scenario</span>
+    <label>Drop share <input type="range" id="scShare" min="1" max="20" step="0.5" value="7"> <b id="scShareVal">7%</b></label>
+    <label>Plan size, % of TVL <input type="range" id="scSize" min="0.005" max="0.1" step="0.005" value="0.02"> <b id="scSizeVal">0.02%</b></label>
+    <span class="scenario-note" id="scNote">The board's stated scenario. Move the sliders and every verdict on the page is recomputed live; the printed farm steps keep the stated scenario.</span>
+  </div>
+
   <table class="board">
     <thead>
       <tr>

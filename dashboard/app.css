@@ -239,3 +239,10 @@ table.mini td, table.mini th { cursor: default; }
 .acctbar .seg { display: block; height: 100%; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
 @media (max-width: 900px) { .evgrid { grid-template-columns: 1fr; } }
+
+.scenario { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; color: var(--muted); }
+.scenario-label { color: var(--teal); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; font-size: 11px; }
+.scenario label { display: inline-flex; gap: 8px; align-items: center; }
+.scenario input[type="range"] { width: 130px; accent-color: var(--teal); }
+.scenario b { color: var(--text); min-width: 44px; }
+.scenario-note { flex-basis: 100%; font-size: 12px; }

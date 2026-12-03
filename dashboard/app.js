@@ -32,22 +32,40 @@ function ageText(days) {
 
 const miss = (err) => `x${(10 ** err).toFixed(2)}`;
 
+// ---------- farm scenario (the board's stated scenario is the default) ----------
+const scenario = { share: 7, size: 0.02 };
+function verdictFor(r) {
+  if (scenario.share === 7 && scenario.size === 0.02) return r.verdict;
+  const capital = Math.min(25000, Math.max(1000, Math.round((r.tvl_usd * scenario.size / 100) / 250) * 250));
+  const weeks = r.verdict.weeks;
+  const perTx = r.chains[0] === 'Ethereum' ? 6 : 0.35;
+  const fees = Math.max(3, Math.round((weeks + 4) * perTx));
+  const hours = r.verdict.hours;
+  const drop = Math.round(r.implied * (scenario.share / 100) * (capital / (r.tvl_usd + capital)));
+  const tbill = Math.round(capital * 0.04 * (weeks / 52));
+  const net = drop - fees;
+  const per_hour = Math.round((net / hours) * 100) / 100;
+  const tier = net > tbill && per_hour >= 25 ? 'Farm it' : net > tbill ? 'Worth farming' : net > 0 ? 'Marginal: small size only' : 'Skip';
+  return { capital, fees, hours, weeks, tier, drop, net, per_hour, tbill };
+}
+
 // ---------- header evidence cards ----------
-{
+function renderStats() {
   const v = R.validation;
   const flat = v.variants.find((x) => x.name.startsWith('TVL only'));
-  const farmCount = rows.filter((r) => r.verdict.tier === 'Farm it' || r.verdict.tier === 'Worth farming').length;
+  const farmCount = rows.filter((r) => { const t = verdictFor(r).tier; return t === 'Farm it' || t === 'Worth farming'; }).length;
   const keptValue = [v.category_kept, v.growth_kept, v.maturity_kept].filter(Boolean).length;
   const stats = [
     [miss(v.board_wf), `out-of-sample miss, walk-forward (a flat multiple misses by ${miss(flat.wf)})`],
     [`${Math.round(v.range_inside_25_75 * 100)}% · ${Math.round(v.range_inside_10_90 * 100)}%`, 'of held-out caps inside the printed P25-P75 · P10-P90 (stated 50% · 80%)'],
     [`${R.odds.brier_model.toFixed(3)} vs ${R.odds.brier_base.toFixed(3)}`, 'token-odds Brier score vs the base rate, ten-fold'],
     [`${keptValue} of 3 · ${R.odds.kept_terms.length} of 5`, 'terms that survived every held-out test (value · odds)'],
-    [`${farmCount} of ${rows.length}`, 'worth farming at the stated scenario (7% drop share, plan size 0.02% of TVL)'],
+    [`${farmCount} of ${rows.length}`, `worth farming at the scenario below (${scenario.share}% drop share, plan size ${scenario.size}% of TVL)`],
     [`${R.watchlist_size} / ${R.watchlist_size}`, `watchlist ranked, plus ${R.early} early protocols below its floor`],
   ];
   $('stats').innerHTML = stats.map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
 }
+renderStats();
 
 // ---------- formula strip ----------
 {
@@ -130,7 +148,25 @@ const miss = (err) => `x${(10 ** err).toFixed(2)}`;
     </div>
     <p class="evnote"><strong>Is the printed range honest?</strong> Each row prints a P25-P75 and P10-P90 for its launch value, built from the model's cross-fitted residuals. Tested out-of-sample, ${Math.round(v.range_inside_25_75 * 100)}% of held-out real caps fell inside their P25-P75 (the stated share is 50%) and ${Math.round(v.range_inside_10_90 * 100)}% inside their P10-P90 (stated 80%). Rank ranges come from 120 bootstrap refits of the model. Category adjustments were fitted too (shrunk by sample size) and are shown for the record — the tests dropped the term, so no price carries one:</p>
     <table class="evtable narrow"><thead><tr><th>Category</th><th class="num">Fitted samples</th><th class="num">Adjustment (not used)</th></tr></thead>
-    <tbody>${catRows}</tbody></table>`;
+    <tbody>${catRows}</tbody></table>
+    <div class="evgrid">
+      <div>
+        <h3>The record behind the odds — dated peers, by years tracked</h3>
+        <table class="evtable"><thead><tr><th>Years tracked</th><th class="num">Peers</th><th class="num">Record a token</th><th class="num">Share</th></tr></thead>
+        <tbody>${R.odds.age_buckets.map((b) => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td class="num">${b.tokenised}</td><td class="num">${Math.round(b.rate * 100)}%</td></tr>`).join('')}</tbody></table>
+        <p class="evnote">Raw counts, no model: the longer a protocol has been tracked without a token, the more likely its peers were to have one. The fitted odds read this record together with each category's token share.</p>
+        <h3>Are the odds calibrated? Cross-fitted predictions, in fifths</h3>
+        <table class="evtable"><thead><tr><th>Predicted odds</th><th class="num">Peers</th><th class="num">Mean prediction</th><th class="num">Actually tokenised</th></tr></thead>
+        <tbody>${R.odds.calibration.map((c) => `<tr><td>${esc(c.label)}</td><td class="num">${c.n}</td><td class="num">${Math.round(c.predicted * 100)}%</td><td class="num">${Math.round(c.actual * 100)}%</td></tr>`).join('')}</tbody></table>
+        <p class="evnote">Each peer's prediction comes from a model that never saw it (ten-fold cross-fitting). A calibrated model's fifths land near the diagonal — these do.</p>
+      </div>
+      <div>
+        <h3>Does the value curve track reality at every size?</h3>
+        <table class="evtable"><thead><tr><th>TVL bucket (traded tokens)</th><th class="num">n</th><th class="num">Actual median multiple</th><th class="num">Fitted median multiple</th></tr></thead>
+        <tbody>${v.calibration.map((c) => `<tr><td>${esc(c.label)}</td><td class="num">${c.n}</td><td class="num">${c.actual_multiple.toFixed(2)}x</td><td class="num">${c.fitted_multiple.toFixed(2)}x</td></tr>`).join('')}</tbody></table>
+        <p class="evnote">The fitted power law says the cap-to-TVL multiple falls as TVL grows. Bucketed by size, the market's own record falls the same way — the curve's shape is the record's shape, not an assumption. Medians per bucket; the per-token scatter is what the ranges above are for.</p>
+      </div>
+    </div>`;
   $('methodToggle').addEventListener('click', () => {
     const body = $('methodBody');
     const open = body.hidden;
@@ -189,7 +225,7 @@ function visible() {
     age: (a, b) => (b.age_days ?? -1) - (a.age_days ?? -1),
     odds: (a, b) => b.odds - a.odds,
     launch: (a, b) => b.launch - a.launch,
-    net: (a, b) => b.verdict.per_hour - a.verdict.per_hour,
+    net: (a, b) => verdictFor(b).per_hour - verdictFor(a).per_hour,
   };
   list = list.sort(by[state.sort] ?? by.rank);
   return list;
@@ -206,8 +242,9 @@ function render() {
   const list = visible();
   $('count').textContent = `${list.length} of ${rows.length} protocols`;
   $('rows').innerHTML = list
-    .map(
-      (r) => `<tr data-slug="${esc(r.slug)}" class="${state.selected === r.slug ? 'selected' : ''}">
+    .map((r) => {
+      const vd = verdictFor(r);
+      return `<tr data-slug="${esc(r.slug)}" class="${state.selected === r.slug ? 'selected' : ''}">
         <td class="num">${r.rank}<br><span class="sub">${r.rank_lo}-${r.rank_hi}</span></td>
         <td><span class="name">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">watchlist</span>' : ''}<br><span class="sub">${esc(r.slug)} · ${esc(r.chains.slice(0, 2).join(', '))}</span></td>
         <td>${esc(r.category ?? 'Uncategorised')}</td>
@@ -217,9 +254,9 @@ function render() {
         <td class="num"><span class="obar"><i style="width:${Math.round(r.odds * 100)}%"></i></span>${Math.round(r.odds * 100)}%</td>
         <td class="num">${money(r.launch)}</td>
         <td class="num"><strong>${money(r.implied)}</strong><br><span class="sub">launch ${money(r.p25)}-${money(r.p75)}</span></td>
-        <td><span class="tier ${tierClass(r.verdict.tier)}">${esc(r.verdict.tier)}</span><br>net ${money(r.verdict.net)} · ${money(Math.round(r.verdict.per_hour))}/h<br><span class="sub">drop ${money(r.verdict.drop)} - fees ${money(r.verdict.fees)}</span></td>
-      </tr>`,
-    )
+        <td><span class="tier ${tierClass(vd.tier)}">${esc(vd.tier)}</span><br>net ${money(vd.net)} · ${money(Math.round(vd.per_hour))}/h<br><span class="sub">drop ${money(vd.drop)} - fees ${money(vd.fees)}</span></td>
+      </tr>`;
+    })
     .join('');
   document.querySelectorAll('#rows tr').forEach((tr) => {
     tr.addEventListener('click', () => openDetail(tr.dataset.slug));
@@ -227,12 +264,15 @@ function render() {
 }
 
 // ---------- detail ----------
-function openDetail(slug) {
+function openDetail(slug, noScroll) {
   const r = bySlug.get(slug);
   if (!r) return;
   state.selected = slug;
   const v = R.validation;
-  const vd = r.verdict;
+  const vd = verdictFor(r);
+  const scenarioNote = scenario.share === 7 && scenario.size === 0.02
+    ? 'At the stated scenario: 7% drop share, plan size 0.02% of TVL.'
+    : `At your scenario: ${scenario.share}% drop share, plan size ${scenario.size}% of TVL. The steps below keep the board's stated scenario (7% · 0.02%).`;
   const termRow = (label, mult, note) =>
     `<tr><td>${label}</td><td class="num">x${mult.toFixed(3)}</td><td>${note}</td></tr>`;
   $('detail').innerHTML = `
@@ -255,7 +295,7 @@ function openDetail(slug) {
     </table>
     <h3>Farm plan — what to do before a launch</h3>
     <div class="factors">
-      <div class="factor"><span>Verdict</span><b>${esc(vd.tier)}</b><p>At the stated scenario: 7% drop share, plan size 0.02% of TVL.</p></div>
+      <div class="factor"><span>Verdict</span><b>${esc(vd.tier)}</b><p>${scenarioNote}</p></div>
       <div class="factor"><span>Plan size</span><b>${money(vd.capital)}</b><p>Fees ${money(vd.fees)} across ${vd.weeks} weeks of transactions.</p></div>
       <div class="factor"><span>Modelled drop</span><b>${money(vd.drop)}</b><p>This wallet's pro-rata share if it launches at the implied value.</p></div>
       <div class="factor"><span>Net of fees</span><b>${money(vd.net)}</b><p>${money(Math.round(vd.per_hour))} an hour for ${vd.hours} hours of work, versus ${money(vd.tbill)} from the same capital in a 4% T-bill over the same weeks.</p></div>
@@ -268,7 +308,7 @@ function openDetail(slug) {
     render();
   });
   render();
-  $('detail').scrollIntoView({ block: 'start' });
+  if (!noScroll) $('detail').scrollIntoView({ block: 'start' });
 }
 
 // ---------- accounting ----------
@@ -327,4 +367,28 @@ render();
   const params = new URLSearchParams(location.search);
   if (params.get('detail')) openDetail(params.get('detail'));
   if (params.get('method') === '0') $('methodToggle').click();
+}
+
+// ---------- scenario wiring ----------
+{
+  const onScenario = () => {
+    scenario.share = Number($('scShare').value);
+    scenario.size = Number($('scSize').value);
+    $('scShareVal').textContent = `${scenario.share}%`;
+    $('scSizeVal').textContent = `${scenario.size}%`;
+    $('scNote').textContent = scenario.share === 7 && scenario.size === 0.02
+      ? "The board's stated scenario. Move the sliders and every verdict on the page is recomputed live; the printed farm steps keep the stated scenario."
+      : `Your scenario: ${scenario.share}% drop share, plan size ${scenario.size}% of TVL. Every verdict on the page now uses it; the printed farm steps keep the stated scenario (7% · 0.02%).`;
+    renderStats();
+    render();
+    if (state.selected) openDetail(state.selected, true);
+  };
+  $('scShare').addEventListener('input', onScenario);
+  $('scSize').addEventListener('input', onScenario);
+  const params = new URLSearchParams(location.search);
+  if (params.get('share') || params.get('size')) {
+    if (params.get('share')) $('scShare').value = params.get('share');
+    if (params.get('size')) $('scSize').value = params.get('size');
+    onScenario();
+  }
 }

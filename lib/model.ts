@@ -124,6 +124,7 @@ export interface ValidationReport {
   board_wf: number;
   range_inside_25_75: number;
   range_inside_10_90: number;
+  calibration: { label: string; n: number; actual_multiple: number; fitted_multiple: number }[];
 }
 
 export interface OddsVariant {
@@ -141,6 +142,8 @@ export interface OddsReport {
   brier_model: number;
   brier_base: number;
   coefs: { years: number; tvl: number; growth: number; chains: number; catshare: number };
+  age_buckets: { label: string; n: number; tokenised: number; rate: number }[];
+  calibration: { label: string; n: number; predicted: number; actual: number }[];
 }
 
 export interface Bucket {
@@ -483,6 +486,24 @@ export function validateModel(snapshot: Snapshot): Omit<ValidationReport, 'range
       if (e <= Math.log10(2)) within++;
     }
   }
+  // Calibration across sizes: bucket the ground truth by TVL and compare the
+  // multiple the fitted model implies against the multiple the market
+  // actually recorded, bucket by bucket. A curve that only works at one size
+  // would show up here.
+  const boardModel = fitModel(truth, snapshot.as_of, boardTerms);
+  const byTvl = [...truth].sort((a, b) => a.tvl_usd - b.tvl_usd);
+  const calibration: ValidationReport['calibration'] = [];
+  const quintSize = Math.ceil(byTvl.length / 5);
+  for (let q = 0; q < 5; q++) {
+    const slice = byTvl.slice(q * quintSize, (q + 1) * quintSize);
+    if (slice.length === 0) continue;
+    calibration.push({
+      label: `${money(slice[0]!.tvl_usd)} - ${money(slice[slice.length - 1]!.tvl_usd)} TVL`,
+      n: slice.length,
+      actual_multiple: round3(median(slice.map((p) => p.mcap_usd! / p.tvl_usd))),
+      fitted_multiple: round3(median(slice.map((p) => 10 ** predictLog(p, snapshot.as_of, boardModel, boardTerms.category) / p.tvl_usd))),
+    });
+  }
   return {
     tokenised: truth.length,
     variants: VARIANTS.map((v, vi) => ({
@@ -499,6 +520,7 @@ export function validateModel(snapshot: Snapshot): Omit<ValidationReport, 'range
     board_fold_a: boardErr(folds[0]!, folds[1]!),
     board_fold_b: boardErr(folds[1]!, folds[0]!),
     board_wf: boardErr(dated.slice(0, half), dated.slice(half)),
+    calibration,
   };
 }
 
@@ -659,6 +681,48 @@ export function buildOdds(snapshot: Snapshot): { report: OddsReport; fit: Logist
     }
   }
   const fit = fitLogistic(samples, mask);
+  // The record behind the odds, in plain counts: how the tokenised share of
+  // dated peers rises with the years they have been tracked.
+  const bucketDefs: [string, number, number][] = [
+    ['Under 1 year', 0, 1],
+    ['1-2 years', 1, 2],
+    ['2-3 years', 2, 3],
+    ['3 years or more', 3, Number.POSITIVE_INFINITY],
+  ];
+  const age_buckets = bucketDefs.map(([label, lo, hi]) => {
+    const inBucket = samples.filter((s) => {
+      const yrs = (ageDays(snapshot.as_of, s.p.listed_at) ?? 0) / 365.25;
+      return yrs >= lo && yrs < hi;
+    });
+    const tokenised = inBucket.reduce((a, s) => a + s.y, 0);
+    return { label, n: inBucket.length, tokenised, rate: inBucket.length ? round3(tokenised / inBucket.length) : 0 };
+  });
+  // Calibration of the odds themselves: ten-fold cross-fitted predictions
+  // with the final kept terms, bucketed into fifths by predicted odds. Each
+  // fifth's mean prediction is printed beside the share that actually
+  // recorded a token.
+  const crossPreds: { pred: number; y: number }[] = [];
+  for (let fold = 0; fold < 10; fold++) {
+    const testSet = samples.filter((s) => slugHash(s.p.slug) % 10 === fold);
+    const train = samples.filter((s) => slugHash(s.p.slug) % 10 !== fold);
+    if (testSet.length === 0 || train.length === 0) continue;
+    const foldFit = fitLogistic(train, mask);
+    for (const s of testSet) crossPreds.push({ pred: predictOdds(foldFit, s.p, snapshot.as_of, snapshot), y: s.y });
+  }
+  crossPreds.sort((a, b) => a.pred - b.pred);
+  const fifthLabels = ['Lowest fifth', 'Second fifth', 'Middle fifth', 'Fourth fifth', 'Highest fifth'];
+  const oddsCalibration: OddsReport['calibration'] = [];
+  const fifthSize = Math.ceil(crossPreds.length / 5);
+  for (let q = 0; q < 5; q++) {
+    const slice = crossPreds.slice(q * fifthSize, (q + 1) * fifthSize);
+    if (slice.length === 0) continue;
+    oddsCalibration.push({
+      label: fifthLabels[q]!,
+      n: slice.length,
+      predicted: round3(slice.reduce((a, s) => a + s.pred, 0) / slice.length),
+      actual: round3(slice.reduce((a, s) => a + s.y, 0) / slice.length),
+    });
+  }
   const report: OddsReport = {
     peers: samples.length,
     base_rate: round3(baseRate),
@@ -673,6 +737,8 @@ export function buildOdds(snapshot: Snapshot): { report: OddsReport; fit: Logist
       chains: round3(fit.coefs[3]),
       catshare: round3(fit.coefs[4]),
     },
+    age_buckets,
+    calibration: oddsCalibration,
   };
   return { report, fit };
 }
