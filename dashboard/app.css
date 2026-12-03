@@ -218,3 +218,24 @@ table.mini td, table.mini th { cursor: default; }
   .board th:nth-child(3), .board td:nth-child(3),
   .board th:nth-child(6), .board td:nth-child(6) { display: none; }
 }
+
+.formula { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 13.5px; }
+.formula strong { color: var(--teal); }
+.obar { display: inline-block; width: 44px; height: 6px; margin-right: 7px; border-radius: 3px; background: #1e293b; vertical-align: middle; overflow: hidden; }
+.obar i { display: block; height: 100%; background: var(--teal); }
+.tier.tier-farm { color: #052e22; background: var(--teal); border-color: var(--teal); font-weight: 700; }
+.evgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.evgrid h3 { margin: 2px 0 8px; font-size: 14px; color: var(--text); }
+.evtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.evtable th, .evtable td { padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.evtable th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.evtable .num { text-align: right; font-variant-numeric: tabular-nums; }
+.evtable.narrow { max-width: 520px; margin-top: 8px; }
+.evtable tr.total td { border-top: 2px solid var(--line); font-weight: 700; color: var(--text); }
+.kept { color: var(--teal); font-weight: 700; }
+.dropped { color: var(--muted); }
+.evnote { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+.acctbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 10px 0 14px; border: 1px solid var(--line); }
+.acctbar .seg { display: block; height: 100%; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+@media (max-width: 900px) { .evgrid { grid-template-columns: 1fr; } }

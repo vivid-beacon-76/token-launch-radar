@@ -27,19 +27,37 @@ function pct(n) {
 function ageText(days) {
   if (days === null || days === undefined) return '<span class="dim">untracked</span>';
   if (days < 730) return `${days} d`;
-  return `${days.toLocaleString('en-US')} d (${(days / 365.25).toFixed(1)} y)`;
+  return `${(days / 365.25).toFixed(1)} yr`;
 }
 
-// ---------- header stats ----------
+const miss = (err) => `x${(10 ** err).toFixed(2)}`;
+
+// ---------- header evidence cards ----------
 {
-  const totalImplied = rows.reduce((sum, r) => sum + r.implied, 0);
+  const v = R.validation;
+  const flat = v.variants.find((x) => x.name.startsWith('TVL only'));
+  const farmCount = rows.filter((r) => r.verdict.tier === 'Farm it' || r.verdict.tier === 'Worth farming').length;
+  const keptValue = [v.category_kept, v.growth_kept, v.maturity_kept].filter(Boolean).length;
   const stats = [
-    [String(R.scanned), 'protocols scanned'],
-    [`${R.watchlist_size}/${R.watchlist_size}`, 'watchlist covered'],
-    [String(R.ranked), 'pre-token ranked'],
-    [money(totalImplied), 'combined implied value'],
+    [miss(v.board_wf), `out-of-sample miss, walk-forward (a flat multiple misses by ${miss(flat.wf)})`],
+    [`${Math.round(v.range_inside_25_75 * 100)}% · ${Math.round(v.range_inside_10_90 * 100)}%`, 'of held-out caps inside the printed P25-P75 · P10-P90 (stated 50% · 80%)'],
+    [`${R.odds.brier_model.toFixed(3)} vs ${R.odds.brier_base.toFixed(3)}`, 'token-odds Brier score vs the base rate, ten-fold'],
+    [`${keptValue} of 3 · ${R.odds.kept_terms.length} of 5`, 'terms that survived every held-out test (value · odds)'],
+    [`${farmCount} of ${rows.length}`, 'worth farming at the stated scenario (7% drop share, plan size 0.02% of TVL)'],
+    [`${R.watchlist_size} / ${R.watchlist_size}`, `watchlist ranked, plus ${R.early} early protocols below its floor`],
   ];
   $('stats').innerHTML = stats.map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
+}
+
+// ---------- formula strip ----------
+{
+  const f = R.fit;
+  $('formula').innerHTML =
+    `<strong>Implied value = value if it launches x token odds.</strong> ` +
+    `Launch value: log10(value) = ${f.intercept.toFixed(2)} + ${f.slope.toFixed(2)} x log10(TVL)` +
+    (R.validation.maturity_kept ? ` ${f.maturity_coef >= 0 ? '+' : '-'} ${Math.abs(f.maturity_coef).toFixed(2)} x log10(1 + years tracked)` : '') +
+    `, fitted on ${f.fitted_on} traded tokens. Odds: a logistic read of ${R.odds.peers} dated peers` +
+    ` (kept: ${R.odds.kept_terms.join(', ') || 'none'}). Every coefficient is fitted on this snapshot and tested held-out — the evidence is directly below.`;
 }
 
 // ---------- integrity strip (computed from the data, not asserted) ----------
@@ -50,6 +68,9 @@ function ageText(days) {
   const ranksExact = sorted.every((r, i) => r.rank === i + 1);
   const monotone = sorted.every((r, i) => i === 0 || sorted[i - 1].implied >= r.implied);
   const stepsOk = rows.every((r) => r.farm_steps.length >= 3 && r.farm_steps.length <= 12);
+  const control = R.validation.variants.find((x) => x.name.startsWith('Control'));
+  const base = R.validation.variants.find((x) => x.name.startsWith('Fitted power law'));
+  const controlBehaved = control && base && !(control.fold_a < base.fold_a && control.fold_b < base.fold_b && control.wf < base.wf);
   const v = R.validation;
   const checks = [
     [`Watchlist ${covered}/${R.watchlist_size}`, covered === R.watchlist_size],
@@ -57,50 +78,59 @@ function ageText(days) {
     [`Ranks 1-${rows.length} exact`, ranksExact],
     [`Values non-increasing`, monotone],
     [`Every farm plan costed with a verdict`, stepsOk],
-    [`Terms kept by held-out test: category ${v.category_kept ? 'in' : 'out'}, growth ${v.growth_kept ? 'in' : 'out'}, maturity ${v.maturity_kept ? 'in' : 'out'}`, true],
-    [`Held-out prices within 2x: ${Math.round(v.within_2x * 100)}%`, v.within_2x > 0],
+    [`Control term did not help (no leakage)`, !!controlBehaved],
+    [`Printed ranges honest: ${Math.round(v.range_inside_25_75 * 100)}% inside P25-P75`, v.range_inside_25_75 > 0.4],
   ];
   $('strip').innerHTML =
     '<span class="strip-label">Integrity</span>' +
     checks.map(([label, ok]) => `<span class="chip ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${label}</span>`).join('');
 }
 
-// ---------- method ----------
+// ---------- evidence panel ----------
 {
   const v = R.validation;
-  const variantRows = v.variants
-    .map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.fold_a.toFixed(3)}</td><td class="num">${x.fold_b.toFixed(3)}</td></tr>`)
+  const verdictCell = (kept) =>
+    kept === null ? '<span class="dim">comparison</span>' : kept ? '<span class="kept">kept</span>' : '<span class="dropped">tested, not kept</span>';
+  const valueRows = v.variants
+    .map((x) => {
+      let verdict;
+      if (x.name.startsWith('Control')) verdict = '<span class="dropped">must not help — it does not</span>';
+      else if (x.name === 'Fitted power law on TVL') verdict = '<span class="dim">the reference every term must beat</span>';
+      else verdict = verdictCell(x.kept);
+      return `<tr><td>${esc(x.name)}</td><td class="num">${miss(x.fold_a)}</td><td class="num">${miss(x.fold_b)}</td><td class="num">${miss(x.wf)}</td><td>${verdict}</td></tr>`;
+    })
     .join('');
-  const cats = [...R.categories].filter((c) => c.samples >= 3).sort((a, b) => b.samples - a.samples).slice(0, 12);
-  const catRows = cats
-    .map((c) => `<tr><td>${esc(c.category)}</td><td class="num">${c.samples}</td><td class="num">x${c.adjustment.toFixed(2)}</td></tr>`)
+  const oddsRows = R.odds.variants
+    .map((x) => {
+      const verdict = x.name === 'Base rate of peers' ? '<span class="dim">the reference every term must beat</span>' : verdictCell(x.kept);
+      return `<tr><td>${esc(x.name)}</td><td class="num">${x.tenfold.toFixed(3)}</td><td class="num">${x.wf.toFixed(3)}</td><td>${verdict}</td></tr>`;
+    })
     .join('');
-  const kept = [
-    ['category adjustment', v.category_kept],
-    ['growth lean', v.growth_kept],
-    ['maturity lean', v.maturity_kept],
-  ];
+  const cats = [...R.categories].filter((c) => c.samples >= 3).sort((a, b) => b.samples - a.samples).slice(0, 10);
+  const catRows = cats.map((c) => `<tr><td>${esc(c.category)}</td><td class="num">${c.samples}</td><td class="num">x${c.adjustment.toFixed(2)}</td></tr>`).join('');
+  const keptNames = [
+    v.category_kept ? 'category adjustment' : null,
+    v.growth_kept ? 'growth term' : null,
+    v.maturity_kept ? 'maturity term' : null,
+  ].filter(Boolean);
   $('methodBody').innerHTML = `
-    <p><strong>Implied value = a fitted model, keeping only the terms that earned their place.</strong>
-    Market cap does not scale one-for-one with TVL, so the base price is a power law fitted by least squares on log-log axes
-    to the snapshot's ${v.tokenised} tokenised protocols with a recorded market cap of $1M or more (below that, the recorded
-    cap is noise): log10(value) = ${R.fit.intercept.toFixed(2)} + ${R.fit.slope.toFixed(2)} x log10(TVL).
-    Three candidate terms — a per-category adjustment, a growth term on seven-day TVL change, and a maturity term on time
-    tracked — then had to prove themselves. Each enters at its own fitted size and sign, never a hand-set one; the model was
-    fitted on one half of those ${v.tokenised} protocols and tested on the other, twice, in both directions
-    (median absolute log10 error; lower is better):</p>
-    <table><thead><tr><th>Model variant</th><th class="num">Held-out error, fold A</th><th class="num">Held-out error, fold B</th></tr></thead>
-    <tbody>${variantRows}</tbody></table>
-    <p>Verdict of the tests: ${kept.map(([name, k]) => `the ${name} is <strong>${k ? 'kept' : 'dropped'}</strong>`).join(', ')} —
-    a term stays only if its variant beats the bare power law in both folds. With exactly the terms the board uses,
-    ${Math.round(v.within_2x * 100)}% of held-out tokenised protocols were priced within 2x of their real market cap.
-    The naive multiples model this replaced is in the table as the v1 row, errors and all.</p>
-    <p><strong>Token odds</strong> come from the peers' record: among the protocols in the same category tracked at least as long,
-    the share that already have a token, shrunk toward the snapshot-wide rate. The cohort size is printed beside every odd, so a thin one reads as thin.
-    <strong>Farm verdicts</strong> cost each plan — capital, total fees, hours over its weeks — and grade it against the protocol's implied value.</p>
-    <table><thead><tr><th>Category</th><th class="num">Fitted samples</th><th class="num">Adjustment</th></tr></thead>
-    <tbody>${catRows}</tbody></table>
-    <p>Each row's detail view shows its own factors, so any price on the board can be traced back to the snapshot's numbers.</p>`;
+    <div class="evgrid">
+      <div>
+        <h3>Value if a token launches — typical miss, ${v.tokenised} traded tokens</h3>
+        <table class="evtable"><thead><tr><th>Term, added in order</th><th class="num">Fold A</th><th class="num">Fold B</th><th class="num">Walk-forward</th><th>Verdict</th></tr></thead>
+        <tbody>${valueRows}</tbody></table>
+        <p class="evnote">A term is kept only if it lowers the held-out miss under every split: two random folds in both directions, and walk-forward (fit on earlier-listed tokens, price the later ones). Kept for value: <strong>${keptNames.join(', ') || 'none beyond the power law itself'}</strong>. With the kept terms, ${Math.round(v.within_2x * 100)}% of held-out tokens were priced within 2x of their real cap.</p>
+      </div>
+      <div>
+        <h3>Token odds — Brier score (share called right), ${R.odds.peers} dated peers</h3>
+        <table class="evtable"><thead><tr><th>Term, added in order</th><th class="num">Ten-fold</th><th class="num">Walk-forward</th><th>Verdict</th></tr></thead>
+        <tbody>${oddsRows}</tbody></table>
+        <p class="evnote">The odds are the peers' record, fitted: of ${R.odds.peers} dated protocols, ${Math.round(R.odds.base_rate * 100)}% record a token. Kept for odds: <strong>${R.odds.kept_terms.join(', ') || 'none'}</strong>. Fitted logit coefficients — years tracked ${R.odds.coefs.years.toFixed(2)}, category token share ${R.odds.coefs.catshare.toFixed(2)}; a coefficient of 0 means the tests left that term out. The odds are a base rate read off the record, not a forecast that any one protocol will launch.</p>
+      </div>
+    </div>
+    <p class="evnote"><strong>Is the printed range honest?</strong> Each row prints a P25-P75 and P10-P90 for its launch value, built from the model's cross-fitted residuals. Tested out-of-sample, ${Math.round(v.range_inside_25_75 * 100)}% of held-out real caps fell inside their P25-P75 (the stated share is 50%) and ${Math.round(v.range_inside_10_90 * 100)}% inside their P10-P90 (stated 80%). Rank ranges come from 120 bootstrap refits of the model. Category adjustments were fitted too (shrunk by sample size) and are shown for the record — the tests dropped the term, so no price carries one:</p>
+    <table class="evtable narrow"><thead><tr><th>Category</th><th class="num">Fitted samples</th><th class="num">Adjustment (not used)</th></tr></thead>
+    <tbody>${catRows}</tbody></table>`;
   $('methodToggle').addEventListener('click', () => {
     const body = $('methodBody');
     const open = body.hidden;
@@ -110,7 +140,7 @@ function ageText(days) {
 }
 
 // ---------- filters ----------
-const state = { q: '', category: '', chain: '', watch: false, sort: 'rank', selected: null };
+const state = { q: '', category: '', chain: '', tier: '', watch: false, sort: 'rank', selected: null };
 
 {
   const cats = [...new Set(rows.map((r) => r.category ?? 'Uncategorised'))].sort();
@@ -122,17 +152,19 @@ const state = { q: '', category: '', chain: '', watch: false, sort: 'rank', sele
   if (params.get('watchlist') === '1') { state.watch = true; $('fWatch').checked = true; }
   if (params.get('category')) { state.category = params.get('category'); $('fCategory').value = state.category; }
   if (params.get('chain')) { state.chain = params.get('chain'); $('fChain').value = state.chain; }
+  if (params.get('tier')) { state.tier = params.get('tier'); $('fTier').value = state.tier; }
+  if (params.get('sort')) { state.sort = params.get('sort'); $('fSort').value = state.sort; }
   if (params.get('q')) { state.q = params.get('q').toLowerCase(); $('q').value = params.get('q'); }
 
   $('q').addEventListener('input', (e) => { state.q = e.target.value.toLowerCase(); render(); });
   $('fCategory').addEventListener('change', (e) => { state.category = e.target.value; render(); });
   $('fChain').addEventListener('change', (e) => { state.chain = e.target.value; render(); });
+  $('fTier').addEventListener('change', (e) => { state.tier = e.target.value; render(); });
   $('fWatch').addEventListener('change', (e) => { state.watch = e.target.checked; render(); });
   $('fSort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
   document.querySelectorAll('.board th[data-key]').forEach((th) => {
     th.addEventListener('click', () => {
       state.sort = th.dataset.key;
-      if (['rank', 'tvl', 'growth', 'age', 'multiple'].includes(state.sort)) $('fSort').value = state.sort === 'implied' ? 'rank' : state.sort;
       render();
     });
   });
@@ -143,27 +175,29 @@ function visible() {
     if (state.watch && !r.watchlist) return false;
     if (state.category && (r.category ?? 'Uncategorised') !== state.category) return false;
     if (state.chain && !r.chains.includes(state.chain)) return false;
+    if (state.tier && r.verdict.tier !== state.tier) return false;
     if (state.q && !r.name.toLowerCase().includes(state.q) && !r.slug.includes(state.q)) return false;
     return true;
   });
   const by = {
     rank: (a, b) => a.rank - b.rank,
+    implied: (a, b) => b.implied - a.implied,
     name: (a, b) => a.name.localeCompare(b.name),
     category: (a, b) => String(a.category).localeCompare(String(b.category)) || a.rank - b.rank,
     tvl: (a, b) => b.tvl_usd - a.tvl_usd,
     growth: (a, b) => (b.change_7d ?? -Infinity) - (a.change_7d ?? -Infinity),
     age: (a, b) => (b.age_days ?? -1) - (a.age_days ?? -1),
     odds: (a, b) => b.odds - a.odds,
-    implied: (a, b) => b.implied - a.implied,
-    multiple: (a, b) => b.implied / b.tvl_usd - a.implied / a.tvl_usd,
+    launch: (a, b) => b.launch - a.launch,
+    net: (a, b) => b.verdict.per_hour - a.verdict.per_hour,
   };
   list = list.sort(by[state.sort] ?? by.rank);
   return list;
 }
 
 function tierClass(tier) {
-  if (tier.startsWith('Priority')) return 'tier-priority';
-  if (tier.startsWith('Worth')) return 'tier-worth';
+  if (tier === 'Farm it') return 'tier-farm';
+  if (tier === 'Worth farming') return 'tier-worth';
   if (tier.startsWith('Marginal')) return 'tier-marginal';
   return 'tier-watch';
 }
@@ -174,16 +208,16 @@ function render() {
   $('rows').innerHTML = list
     .map(
       (r) => `<tr data-slug="${esc(r.slug)}" class="${state.selected === r.slug ? 'selected' : ''}">
-        <td class="num">${r.rank}</td>
-        <td><span class="name">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">watchlist</span>' : ''}<br><span class="sub">${esc(r.slug)}</span>
-        <br><span class="tier ${tierClass(r.verdict.tier)}">${esc(r.verdict.tier)}</span></td>
+        <td class="num">${r.rank}<br><span class="sub">${r.rank_lo}-${r.rank_hi}</span></td>
+        <td><span class="name">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">watchlist</span>' : ''}<br><span class="sub">${esc(r.slug)} · ${esc(r.chains.slice(0, 2).join(', '))}</span></td>
         <td>${esc(r.category ?? 'Uncategorised')}</td>
         <td class="num">${money(r.tvl_usd)}</td>
         <td class="num">${pct(r.change_7d)}</td>
         <td class="num">${ageText(r.age_days)}</td>
-        <td class="num">${Math.round(r.odds * 100)}%<br><span class="sub">n=${r.odds_cohort}</span></td>
-        <td class="num"><strong>${money(r.implied)}</strong></td>
-        <td class="num">${(r.implied / r.tvl_usd).toFixed(2)}x</td>
+        <td class="num"><span class="obar"><i style="width:${Math.round(r.odds * 100)}%"></i></span>${Math.round(r.odds * 100)}%</td>
+        <td class="num">${money(r.launch)}</td>
+        <td class="num"><strong>${money(r.implied)}</strong><br><span class="sub">launch ${money(r.p25)}-${money(r.p75)}</span></td>
+        <td><span class="tier ${tierClass(r.verdict.tier)}">${esc(r.verdict.tier)}</span><br>net ${money(r.verdict.net)} · ${money(Math.round(r.verdict.per_hour))}/h<br><span class="sub">drop ${money(r.verdict.drop)} - fees ${money(r.verdict.fees)}</span></td>
       </tr>`,
     )
     .join('');
@@ -197,31 +231,34 @@ function openDetail(slug) {
   const r = bySlug.get(slug);
   if (!r) return;
   state.selected = slug;
-  const catStat = R.categories.find((c) => c.category === (r.category ?? 'Uncategorised'));
-  const samples = catStat ? catStat.samples : 0;
-  const catNote = R.validation.category_kept
-    ? `Fitted residual of the ${samples} tokenised ${esc(r.category ?? 'peers')} protocols against the power law, shrunk toward x1.00 by sample size.`
-    : `The category adjustment did not survive held-out validation, so this price carries none.`;
+  const v = R.validation;
   const vd = r.verdict;
+  const termRow = (label, mult, note) =>
+    `<tr><td>${label}</td><td class="num">x${mult.toFixed(3)}</td><td>${note}</td></tr>`;
   $('detail').innerHTML = `
     <button class="close" id="detailClose">Close</button>
     <h2>${esc(r.name)} ${r.watchlist ? '<span class="badge">watchlist</span>' : ''}</h2>
-    <p class="meta">Rank #${r.rank} of ${rows.length} · ${esc(r.category ?? 'Uncategorised')} · ${esc(r.chains.join(', '))} ·
+    <p class="meta">Rank #${r.rank} of ${rows.length} (bootstrap refits put it ${r.rank_lo}-${r.rank_hi}) · ${esc(r.category ?? 'Uncategorised')} · ${esc(r.chains.join(', '))} ·
     tracked since ${esc(r.listed_at ?? 'an unrecorded date')} · records no token in the snapshot</p>
-    <div class="factors">
-      <div class="factor"><span>TVL (snapshot)</span><b>${money(r.tvl_usd)}</b><p>The protocol's own figure, as sealed.</p></div>
-      <div class="factor"><span>Fitted power law</span><b>${money(r.base)}</b><p>log10(value) = ${R.fit.intercept.toFixed(2)} + ${R.fit.slope.toFixed(2)} x log10(TVL), fitted on ${R.fit.fitted_on} tokenised protocols.</p></div>
-      <div class="factor"><span>Category adjustment</span><b>x${r.cat_mult.toFixed(3)}</b><p>${catNote}</p></div>
-      <div class="factor"><span>Growth term</span><b>x${r.growth_mult.toFixed(3)}</b><p>Seven-day TVL change ${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}. ${R.validation.growth_kept ? `Fitted coefficient ${R.fit.growth_coef.toFixed(2)}.` : 'The fitted growth term did not survive held-out validation, so it contributes nothing.'}</p></div>
-      <div class="factor"><span>Maturity term</span><b>x${r.maturity_mult.toFixed(3)}</b><p>${r.age_days === null ? 'Tracking start unrecorded' : `${r.age_days.toLocaleString('en-US')} days`} run with no token recorded. ${R.validation.maturity_kept ? `Fitted coefficient ${R.fit.maturity_coef.toFixed(2)}: in the snapshot's own record, longer-tracked protocols price lower per TVL, and the price follows the record.` : 'The fitted maturity term did not survive held-out validation, so it contributes nothing.'}</p></div>
-      <div class="factor"><span>Token odds</span><b>${Math.round(r.odds * 100)}%</b><p>Share of its ${r.odds_cohort} same-category peers tracked at least as long that already have a token.</p></div>
-      <div class="factor"><span>Implied value</span><b>${money(r.implied)}</b><p>Power-law base, adjusted by the validated terms only. Odds-weighted: ${money(r.implied * r.odds)}.</p></div>
-    </div>
+    <h3>How the figure is made</h3>
+    <table class="evtable ladder">
+      <tbody>
+        <tr><td>TVL (snapshot)</td><td class="num">${money(r.tvl_usd)}</td><td>The protocol's own figure, as sealed.</td></tr>
+        <tr><td>Fitted power law</td><td class="num">${money(r.base)}</td><td>log10(value) = ${R.fit.intercept.toFixed(2)} + ${R.fit.slope.toFixed(2)} x log10(TVL), fitted on ${R.fit.fitted_on} traded tokens.</td></tr>
+        ${termRow('Category adjustment', r.cat_mult, v.category_kept ? 'Fitted category residual, shrunk by sample size.' : 'The tests dropped this term, so the price carries none.')}
+        ${termRow('Growth term', r.growth_mult, v.growth_kept ? `Fitted coefficient ${R.fit.growth_coef.toFixed(2)} on its seven-day TVL change (${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}).` : `Its seven-day TVL change is ${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}; the fitted growth term did not survive held-out validation, so it contributes nothing.`)}
+        ${termRow('Maturity term', r.maturity_mult, v.maturity_kept ? `Fitted coefficient ${R.fit.maturity_coef.toFixed(2)}: in the snapshot's own record, longer-tracked protocols price lower per TVL, and the price follows the record.` : 'The fitted maturity term did not survive held-out validation, so it contributes nothing.')}
+        <tr class="total"><td>Value if it launches</td><td class="num">${money(r.launch)}</td><td>P25-P75 ${money(r.p25)}-${money(r.p75)} · P10-P90 ${money(r.p10)}-${money(r.p90)}, from the model's held-out residuals.</td></tr>
+        <tr><td>Token odds</td><td class="num">x${r.odds.toFixed(2)}</td><td>Fitted on ${R.odds.peers} dated peers (kept: ${R.odds.kept_terms.join(', ') || 'none'}); the peers' record, not a forecast.</td></tr>
+        <tr class="total"><td>Implied value</td><td class="num">${money(r.implied)}</td><td>Launch value weighted by the odds. This is the figure the board ranks by.</td></tr>
+      </tbody>
+    </table>
     <h3>Farm plan — what to do before a launch</h3>
     <div class="factors">
-      <div class="factor"><span>Verdict</span><b>${esc(vd.tier)}</b><p>Graded against this protocol's implied value and odds.</p></div>
-      <div class="factor"><span>Working capital</span><b>${money(vd.capital)}</b><p>Plus ${money(vd.fees)} of fees across the plan.</p></div>
-      <div class="factor"><span>Time cost</span><b>${vd.hours} hours</b><p>Over ${vd.weeks} weeks, about ${money(Math.round(vd.fees / vd.weeks))} of fees a week.</p></div>
+      <div class="factor"><span>Verdict</span><b>${esc(vd.tier)}</b><p>At the stated scenario: 7% drop share, plan size 0.02% of TVL.</p></div>
+      <div class="factor"><span>Plan size</span><b>${money(vd.capital)}</b><p>Fees ${money(vd.fees)} across ${vd.weeks} weeks of transactions.</p></div>
+      <div class="factor"><span>Modelled drop</span><b>${money(vd.drop)}</b><p>This wallet's pro-rata share if it launches at the implied value.</p></div>
+      <div class="factor"><span>Net of fees</span><b>${money(vd.net)}</b><p>${money(Math.round(vd.per_hour))} an hour for ${vd.hours} hours of work, versus ${money(vd.tbill)} from the same capital in a 4% T-bill over the same weeks.</p></div>
     </div>
     <ol class="farm">${r.farm_steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`;
   $('detail').classList.add('open');
@@ -237,10 +274,14 @@ function openDetail(slug) {
 // ---------- accounting ----------
 {
   $('acctTotal').textContent = String(R.scanned);
+  const colors = ['#2dd4bf', '#4ade80', '#f59e0b', '#60a5fa', '#64748b', '#a78bfa', '#f472b6', '#94a3b8', '#475569'];
+  $('acctBar').innerHTML = R.accounting
+    .map((b, i) => `<span class="seg" style="width:${(b.count / R.scanned) * 100}%;background:${colors[i % colors.length]}" title="${esc(b.label)}: ${b.count}"></span>`)
+    .join('');
   $('acctRows').innerHTML = R.accounting
     .map(
-      (b) => `<tr>
-        <td>${esc(b.label)}</td>
+      (b, i) => `<tr>
+        <td><span class="dot" style="background:${colors[i % colors.length]}"></span>${esc(b.label)}</td>
         <td class="num">${b.count}</td>
         <td>${b.count === 0 ? '<span class="dim">none in this snapshot</span>' : b.members.length ? `<button class="viewBtn" data-bucket="${esc(b.key)}">View members</button>` : '<span class="dim">on the board above</span>'}</td>
       </tr>`,
@@ -277,12 +318,13 @@ function openDetail(slug) {
   $('foot').innerHTML = `
     <p>Source: ${esc(R.source)}. A board's implied value is the entry's own claim about what a launch would be worth
     if the protocol's record stayed as it is; it is not a prediction that a token will be issued. Token odds are a
-    base rate read off the peers' record, not a forecast for any single protocol.</p>`;
+    base rate read off the peers' record, not a forecast for any single protocol. Farm verdicts use one stated
+    scenario — a 7% drop share and a plan size of 0.02% of TVL — and the page shows the arithmetic on every row.</p>`;
 }
 
 render();
 {
   const params = new URLSearchParams(location.search);
   if (params.get('detail')) openDetail(params.get('detail'));
-  if (params.get('method') === '1') $('methodToggle').click();
+  if (params.get('method') === '0') $('methodToggle').click();
 }

@@ -80,6 +80,7 @@ writeFileSync(
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols scanned and accounted for, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows ranked (${radar.early} early, ${radar.live.length} tokenised yardsticks shown)\n` +
-    `token radar: model validated on ${radar.validation.tokenised} tokenised protocols in 2 held-out folds (category adjustment ${radar.validation.category_kept ? 'kept' : 'dropped'}, growth lean ${radar.validation.growth_kept ? 'kept' : 'dropped'}, maturity lean ${radar.validation.maturity_kept ? 'kept' : 'dropped'}, ${Math.round(radar.validation.within_2x * 100)}% of held-out prices within 2x)\n` +
+    `token radar: value model validated on ${radar.validation.tokenised} tokenised protocols under 3 held-out splits (category adjustment ${radar.validation.category_kept ? 'kept' : 'dropped'}, growth term ${radar.validation.growth_kept ? 'kept' : 'dropped'}, maturity term ${radar.validation.maturity_kept ? 'kept' : 'dropped'}, ${Math.round(radar.validation.within_2x * 100)}% of held-out prices within 2x, printed ranges cover ${Math.round(radar.validation.range_inside_25_75 * 100)}% at P25-P75)\n` +
+    `token radar: odds model validated on ${radar.odds.peers} dated peers (kept terms: ${radar.odds.kept_terms.join(', ') || 'none'}; Brier ${radar.odds.brier_model} vs base rate ${radar.odds.brier_base})\n` +
     `token radar: wrote board.json, data.js, dashboard/, screenshots/ (${shots.length} images) and dossier.json under ${out}\n`,
 );
