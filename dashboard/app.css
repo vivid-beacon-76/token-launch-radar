@@ -168,6 +168,50 @@ table.mini td, table.mini th { cursor: default; }
 .foot { padding: 14px 28px 26px; color: var(--muted); font-size: 13px; }
 .foot .checks { font-family: var(--mono); color: var(--teal); }
 
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 14px 28px 0;
+  padding: 10px 14px;
+  background: rgba(45, 212, 191, 0.06);
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  border-radius: 10px;
+}
+.strip-label { font-weight: 700; color: var(--teal); text-transform: uppercase; letter-spacing: 0.7px; font-size: 12px; margin-right: 2px; }
+.chip {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  white-space: nowrap;
+}
+.chip.ok { border-color: rgba(74, 222, 128, 0.5); color: var(--green); }
+.chip.bad { border-color: rgba(248, 113, 113, 0.6); color: var(--red); }
+
+.tier { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+.tier-priority { color: var(--teal); }
+.tier-worth { color: var(--green); }
+.tier-marginal { color: var(--amber); }
+.tier-watch { color: var(--muted); }
+
+.accounting { margin-top: 26px; }
+.accounting h2 { font-size: 18px; margin: 0 0 4px; }
+.viewBtn {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--teal);
+  border-radius: 7px;
+  padding: 3px 10px;
+  cursor: pointer;
+  font: 12px var(--sans);
+}
+.acct-members { color: var(--muted); font-size: 13px; max-width: 1000px; }
+
 @media (max-width: 760px) {
   .topbar, .controls, main { padding-left: 14px; padding-right: 14px; }
   .method { margin-left: 14px; margin-right: 14px; }

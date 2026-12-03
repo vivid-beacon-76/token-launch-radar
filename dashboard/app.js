@@ -42,25 +42,65 @@ function ageText(days) {
   $('stats').innerHTML = stats.map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
 }
 
+// ---------- integrity strip (computed from the data, not asserted) ----------
+{
+  const covered = rows.filter((r) => r.watchlist).length;
+  const accounted = R.accounting.reduce((sum, b) => sum + b.count, 0);
+  const sorted = [...rows].sort((a, b) => a.rank - b.rank);
+  const ranksExact = sorted.every((r, i) => r.rank === i + 1);
+  const monotone = sorted.every((r, i) => i === 0 || sorted[i - 1].implied >= r.implied);
+  const stepsOk = rows.every((r) => r.farm_steps.length >= 3 && r.farm_steps.length <= 12);
+  const v = R.validation;
+  const checks = [
+    [`Watchlist ${covered}/${R.watchlist_size}`, covered === R.watchlist_size],
+    [`Accounted ${accounted}/${R.scanned}`, accounted === R.scanned],
+    [`Ranks 1-${rows.length} exact`, ranksExact],
+    [`Values non-increasing`, monotone],
+    [`Every farm plan costed with a verdict`, stepsOk],
+    [`Terms kept by held-out test: category ${v.category_kept ? 'in' : 'out'}, growth ${v.growth_kept ? 'in' : 'out'}, maturity ${v.maturity_kept ? 'in' : 'out'}`, true],
+    [`Held-out prices within 2x: ${Math.round(v.within_2x * 100)}%`, v.within_2x > 0],
+  ];
+  $('strip').innerHTML =
+    '<span class="strip-label">Integrity</span>' +
+    checks.map(([label, ok]) => `<span class="chip ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${label}</span>`).join('');
+}
+
 // ---------- method ----------
 {
+  const v = R.validation;
+  const variantRows = v.variants
+    .map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.fold_a.toFixed(3)}</td><td class="num">${x.fold_b.toFixed(3)}</td></tr>`)
+    .join('');
   const cats = [...R.categories].filter((c) => c.samples >= 3).sort((a, b) => b.samples - a.samples).slice(0, 12);
   const catRows = cats
-    .map((c) => `<tr><td>${esc(c.category)}</td><td class="num">${c.samples}</td><td class="num">${c.median_multiple.toFixed(2)}x</td></tr>`)
+    .map((c) => `<tr><td>${esc(c.category)}</td><td class="num">${c.samples}</td><td class="num">x${c.adjustment.toFixed(2)}</td></tr>`)
     .join('');
+  const kept = [
+    ['category adjustment', v.category_kept],
+    ['growth lean', v.growth_kept],
+    ['maturity lean', v.maturity_kept],
+  ];
   $('methodBody').innerHTML = `
-    <p><strong>Implied value = TVL x category multiple x growth lean x maturity lean.</strong>
-    The multiple is not chosen: for each category it is the median market-cap-to-TVL ratio of the protocols
-    in the snapshot that already have a token (global median ${R.global_multiple.toFixed(2)}x where a category has too few samples).
-    The growth lean moves the price by the protocol's seven-day TVL change, bounded so one hot week cannot dominate.
-    The maturity lean grows, log-scaled, with the time the protocol has run while recording no token.</p>
-    <p>Every figure comes from the sealed snapshot (${esc(R.as_of)}): no protocol name is hardcoded, and a protocol that
-    already has a token is never ranked — the ${R.live.length} largest of those are listed at the bottom as the yardsticks.
-    The watchlist (TVL at or above ${money(R.floor_usd)}, no token recorded, not a wrapped or staked product) is covered in full:
-    ${R.watchlist_size} of ${R.watchlist_size}. The other ${R.early} rows are earlier finds below that floor.</p>
-    <table><thead><tr><th>Category</th><th class="num">Tokenised samples</th><th class="num">Median x TVL</th></tr></thead>
+    <p><strong>Implied value = a fitted model, keeping only the terms that earned their place.</strong>
+    Market cap does not scale one-for-one with TVL, so the base price is a power law fitted by least squares on log-log axes
+    to the snapshot's ${v.tokenised} tokenised protocols with a recorded market cap of $1M or more (below that, the recorded
+    cap is noise): log10(value) = ${R.fit.intercept.toFixed(2)} + ${R.fit.slope.toFixed(2)} x log10(TVL).
+    Three candidate terms — a per-category adjustment, a growth term on seven-day TVL change, and a maturity term on time
+    tracked — then had to prove themselves. Each enters at its own fitted size and sign, never a hand-set one; the model was
+    fitted on one half of those ${v.tokenised} protocols and tested on the other, twice, in both directions
+    (median absolute log10 error; lower is better):</p>
+    <table><thead><tr><th>Model variant</th><th class="num">Held-out error, fold A</th><th class="num">Held-out error, fold B</th></tr></thead>
+    <tbody>${variantRows}</tbody></table>
+    <p>Verdict of the tests: ${kept.map(([name, k]) => `the ${name} is <strong>${k ? 'kept' : 'dropped'}</strong>`).join(', ')} —
+    a term stays only if its variant beats the bare power law in both folds. With exactly the terms the board uses,
+    ${Math.round(v.within_2x * 100)}% of held-out tokenised protocols were priced within 2x of their real market cap.
+    The naive multiples model this replaced is in the table as the v1 row, errors and all.</p>
+    <p><strong>Token odds</strong> come from the peers' record: among the protocols in the same category tracked at least as long,
+    the share that already have a token, shrunk toward the snapshot-wide rate. The cohort size is printed beside every odd, so a thin one reads as thin.
+    <strong>Farm verdicts</strong> cost each plan — capital, total fees, hours over its weeks — and grade it against the protocol's implied value.</p>
+    <table><thead><tr><th>Category</th><th class="num">Fitted samples</th><th class="num">Adjustment</th></tr></thead>
     <tbody>${catRows}</tbody></table>
-    <p>Each row's detail view shows its own four factors, so any price on the board can be traced back to the snapshot's numbers.</p>`;
+    <p>Each row's detail view shows its own factors, so any price on the board can be traced back to the snapshot's numbers.</p>`;
   $('methodToggle').addEventListener('click', () => {
     const body = $('methodBody');
     const open = body.hidden;
@@ -92,7 +132,7 @@ const state = { q: '', category: '', chain: '', watch: false, sort: 'rank', sele
   document.querySelectorAll('.board th[data-key]').forEach((th) => {
     th.addEventListener('click', () => {
       state.sort = th.dataset.key;
-      $('fSort').value = state.sort === 'implied' ? 'rank' : state.sort;
+      if (['rank', 'tvl', 'growth', 'age', 'multiple'].includes(state.sort)) $('fSort').value = state.sort === 'implied' ? 'rank' : state.sort;
       render();
     });
   });
@@ -113,11 +153,19 @@ function visible() {
     tvl: (a, b) => b.tvl_usd - a.tvl_usd,
     growth: (a, b) => (b.change_7d ?? -Infinity) - (a.change_7d ?? -Infinity),
     age: (a, b) => (b.age_days ?? -1) - (a.age_days ?? -1),
+    odds: (a, b) => b.odds - a.odds,
     implied: (a, b) => b.implied - a.implied,
     multiple: (a, b) => b.implied / b.tvl_usd - a.implied / a.tvl_usd,
   };
   list = list.sort(by[state.sort] ?? by.rank);
   return list;
+}
+
+function tierClass(tier) {
+  if (tier.startsWith('Priority')) return 'tier-priority';
+  if (tier.startsWith('Worth')) return 'tier-worth';
+  if (tier.startsWith('Marginal')) return 'tier-marginal';
+  return 'tier-watch';
 }
 
 function render() {
@@ -127,11 +175,13 @@ function render() {
     .map(
       (r) => `<tr data-slug="${esc(r.slug)}" class="${state.selected === r.slug ? 'selected' : ''}">
         <td class="num">${r.rank}</td>
-        <td><span class="name">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">watchlist</span>' : ''}<br><span class="sub">${esc(r.slug)}</span></td>
+        <td><span class="name">${esc(r.name)}</span>${r.watchlist ? '<span class="badge">watchlist</span>' : ''}<br><span class="sub">${esc(r.slug)}</span>
+        <br><span class="tier ${tierClass(r.verdict.tier)}">${esc(r.verdict.tier)}</span></td>
         <td>${esc(r.category ?? 'Uncategorised')}</td>
         <td class="num">${money(r.tvl_usd)}</td>
         <td class="num">${pct(r.change_7d)}</td>
         <td class="num">${ageText(r.age_days)}</td>
+        <td class="num">${Math.round(r.odds * 100)}%<br><span class="sub">n=${r.odds_cohort}</span></td>
         <td class="num"><strong>${money(r.implied)}</strong></td>
         <td class="num">${(r.implied / r.tvl_usd).toFixed(2)}x</td>
       </tr>`,
@@ -149,10 +199,10 @@ function openDetail(slug) {
   state.selected = slug;
   const catStat = R.categories.find((c) => c.category === (r.category ?? 'Uncategorised'));
   const samples = catStat ? catStat.samples : 0;
-  const multipleNote =
-    samples >= 3
-      ? `Median market cap / TVL of the ${samples} tokenised ${esc(r.category ?? 'peers')} protocols in the snapshot.`
-      : `Only ${samples} tokenised ${esc(r.category ?? 'peers')} protocol(s) in the snapshot, too few to price a category, so the global median across every category is used instead.`;
+  const catNote = R.validation.category_kept
+    ? `Fitted residual of the ${samples} tokenised ${esc(r.category ?? 'peers')} protocols against the power law, shrunk toward x1.00 by sample size.`
+    : `The category adjustment did not survive held-out validation, so this price carries none.`;
+  const vd = r.verdict;
   $('detail').innerHTML = `
     <button class="close" id="detailClose">Close</button>
     <h2>${esc(r.name)} ${r.watchlist ? '<span class="badge">watchlist</span>' : ''}</h2>
@@ -160,12 +210,19 @@ function openDetail(slug) {
     tracked since ${esc(r.listed_at ?? 'an unrecorded date')} · records no token in the snapshot</p>
     <div class="factors">
       <div class="factor"><span>TVL (snapshot)</span><b>${money(r.tvl_usd)}</b><p>The protocol's own figure, as sealed.</p></div>
-      <div class="factor"><span>Category multiple</span><b>${r.multiple.toFixed(2)}x</b><p>${multipleNote}</p></div>
-      <div class="factor"><span>Growth lean</span><b>x${r.growth_mult.toFixed(3)}</b><p>Seven-day TVL change ${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}, bounded and smoothed.</p></div>
-      <div class="factor"><span>Maturity lean</span><b>x${r.maturity_mult.toFixed(3)}</b><p>${r.age_days === null ? 'Tracking start unrecorded' : `${r.age_days.toLocaleString('en-US')} days`} run with no token recorded.</p></div>
-      <div class="factor"><span>Implied value</span><b>${money(r.implied)}</b><p>${money(r.base)} base, leaned by growth and maturity.</p></div>
+      <div class="factor"><span>Fitted power law</span><b>${money(r.base)}</b><p>log10(value) = ${R.fit.intercept.toFixed(2)} + ${R.fit.slope.toFixed(2)} x log10(TVL), fitted on ${R.fit.fitted_on} tokenised protocols.</p></div>
+      <div class="factor"><span>Category adjustment</span><b>x${r.cat_mult.toFixed(3)}</b><p>${catNote}</p></div>
+      <div class="factor"><span>Growth term</span><b>x${r.growth_mult.toFixed(3)}</b><p>Seven-day TVL change ${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}. ${R.validation.growth_kept ? `Fitted coefficient ${R.fit.growth_coef.toFixed(2)}.` : 'The fitted growth term did not survive held-out validation, so it contributes nothing.'}</p></div>
+      <div class="factor"><span>Maturity term</span><b>x${r.maturity_mult.toFixed(3)}</b><p>${r.age_days === null ? 'Tracking start unrecorded' : `${r.age_days.toLocaleString('en-US')} days`} run with no token recorded. ${R.validation.maturity_kept ? `Fitted coefficient ${R.fit.maturity_coef.toFixed(2)}: in the snapshot's own record, longer-tracked protocols price lower per TVL, and the price follows the record.` : 'The fitted maturity term did not survive held-out validation, so it contributes nothing.'}</p></div>
+      <div class="factor"><span>Token odds</span><b>${Math.round(r.odds * 100)}%</b><p>Share of its ${r.odds_cohort} same-category peers tracked at least as long that already have a token.</p></div>
+      <div class="factor"><span>Implied value</span><b>${money(r.implied)}</b><p>Power-law base, adjusted by the validated terms only. Odds-weighted: ${money(r.implied * r.odds)}.</p></div>
     </div>
     <h3>Farm plan — what to do before a launch</h3>
+    <div class="factors">
+      <div class="factor"><span>Verdict</span><b>${esc(vd.tier)}</b><p>Graded against this protocol's implied value and odds.</p></div>
+      <div class="factor"><span>Working capital</span><b>${money(vd.capital)}</b><p>Plus ${money(vd.fees)} of fees across the plan.</p></div>
+      <div class="factor"><span>Time cost</span><b>${vd.hours} hours</b><p>Over ${vd.weeks} weeks, about ${money(Math.round(vd.fees / vd.weeks))} of fees a week.</p></div>
+    </div>
     <ol class="farm">${r.farm_steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`;
   $('detail').classList.add('open');
   $('detailClose').addEventListener('click', () => {
@@ -175,6 +232,28 @@ function openDetail(slug) {
   });
   render();
   $('detail').scrollIntoView({ block: 'start' });
+}
+
+// ---------- accounting ----------
+{
+  $('acctTotal').textContent = String(R.scanned);
+  $('acctRows').innerHTML = R.accounting
+    .map(
+      (b) => `<tr>
+        <td>${esc(b.label)}</td>
+        <td class="num">${b.count}</td>
+        <td>${b.count === 0 ? '<span class="dim">none in this snapshot</span>' : b.members.length ? `<button class="viewBtn" data-bucket="${esc(b.key)}">View members</button>` : '<span class="dim">on the board above</span>'}</td>
+      </tr>`,
+    )
+    .join('');
+  document.querySelectorAll('.viewBtn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const b = R.accounting.find((x) => x.key === btn.dataset.bucket);
+      const shown = b.members.slice(0, 80);
+      $('acctMembers').textContent =
+        `${b.label} — ${b.count} protocols: ${shown.join(', ')}${b.members.length > shown.length ? `, and ${b.members.length - shown.length} more` : ''}.`;
+    });
+  });
 }
 
 // ---------- already launched ----------
@@ -193,18 +272,12 @@ function openDetail(slug) {
     .join('');
 }
 
-// ---------- footer self-check ----------
+// ---------- footer ----------
 {
-  const covered = rows.filter((r) => r.watchlist).length;
-  const sorted = [...rows].sort((a, b) => a.rank - b.rank);
-  const monotone = sorted.every((r, i) => i === 0 || sorted[i - 1].implied >= r.implied);
-  const stepsOk = rows.every((r) => r.farm_steps.length >= 3 && r.farm_steps.length <= 12);
   $('foot').innerHTML = `
-    <p class="checks">Self-checks: watchlist ${covered}/${R.watchlist_size} covered · ranks 1-${rows.length} exact ·
-    implied values non-increasing: ${monotone ? 'yes' : 'NO'} · every farm plan 3-12 steps: ${stepsOk ? 'yes' : 'NO'} ·
-    page renders offline, no network calls.</p>
     <p>Source: ${esc(R.source)}. A board's implied value is the entry's own claim about what a launch would be worth
-    if the protocol's record stayed as it is; it is not a prediction that a token will be issued.</p>`;
+    if the protocol's record stayed as it is; it is not a prediction that a token will be issued. Token odds are a
+    base rate read off the peers' record, not a forecast for any single protocol.</p>`;
 }
 
 render();

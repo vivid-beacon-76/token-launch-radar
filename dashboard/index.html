@@ -18,6 +18,8 @@
   <div class="stats" id="stats" aria-label="Radar coverage"></div>
 </header>
 
+<section class="strip" id="strip" aria-label="Integrity checks"></section>
+
 <section class="method" id="method">
   <button class="method-toggle" id="methodToggle" aria-expanded="false">How this radar works — the value model, in the open</button>
   <div class="method-body" id="methodBody" hidden></div>
@@ -42,6 +44,7 @@
       <option value="tvl">TVL</option>
       <option value="growth">7d growth</option>
       <option value="age">Time without a token</option>
+      <option value="odds">Token odds</option>
       <option value="multiple">Category multiple</option>
     </select>
   </label>
@@ -58,6 +61,7 @@
         <th data-key="tvl" class="num">TVL</th>
         <th data-key="growth" class="num">7d</th>
         <th data-key="age" class="num">No token for</th>
+        <th data-key="odds" class="num">Token odds</th>
         <th data-key="implied" class="num">Implied value</th>
         <th data-key="multiple" class="num">x TVL</th>
       </tr>
@@ -66,6 +70,16 @@
   </table>
 
   <aside class="detail" id="detail" aria-label="Protocol detail"></aside>
+
+  <section class="accounting" id="accounting">
+    <h2>Every protocol in the snapshot, accounted for</h2>
+    <p class="live-note">The snapshot holds <span id="acctTotal"></span> protocols. Each one lands in exactly one bucket below — ranked, already tokenised, or set aside for a stated reason. Nothing is silently dropped.</p>
+    <table class="board mini">
+      <thead><tr><th>Disposition</th><th class="num">Protocols</th><th>Members</th></tr></thead>
+      <tbody id="acctRows"></tbody>
+    </table>
+    <p class="acct-members" id="acctMembers"></p>
+  </section>
 
   <section class="live" id="live">
     <h2>Already launched — the yardsticks, not the targets</h2>
