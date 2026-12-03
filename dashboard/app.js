@@ -149,6 +149,10 @@ function openDetail(slug) {
   state.selected = slug;
   const catStat = R.categories.find((c) => c.category === (r.category ?? 'Uncategorised'));
   const samples = catStat ? catStat.samples : 0;
+  const multipleNote =
+    samples >= 3
+      ? `Median market cap / TVL of the ${samples} tokenised ${esc(r.category ?? 'peers')} protocols in the snapshot.`
+      : `Only ${samples} tokenised ${esc(r.category ?? 'peers')} protocol(s) in the snapshot, too few to price a category, so the global median across every category is used instead.`;
   $('detail').innerHTML = `
     <button class="close" id="detailClose">Close</button>
     <h2>${esc(r.name)} ${r.watchlist ? '<span class="badge">watchlist</span>' : ''}</h2>
@@ -156,7 +160,7 @@ function openDetail(slug) {
     tracked since ${esc(r.listed_at ?? 'an unrecorded date')} · records no token in the snapshot</p>
     <div class="factors">
       <div class="factor"><span>TVL (snapshot)</span><b>${money(r.tvl_usd)}</b><p>The protocol's own figure, as sealed.</p></div>
-      <div class="factor"><span>Category multiple</span><b>${r.multiple.toFixed(2)}x</b><p>Median market cap / TVL of ${samples} tokenised ${esc(r.category ?? 'peers')} protocols.</p></div>
+      <div class="factor"><span>Category multiple</span><b>${r.multiple.toFixed(2)}x</b><p>${multipleNote}</p></div>
       <div class="factor"><span>Growth lean</span><b>x${r.growth_mult.toFixed(3)}</b><p>Seven-day TVL change ${r.change_7d === null ? 'unreported' : `${r.change_7d.toFixed(1)}%`}, bounded and smoothed.</p></div>
       <div class="factor"><span>Maturity lean</span><b>x${r.maturity_mult.toFixed(3)}</b><p>${r.age_days === null ? 'Tracking start unrecorded' : `${r.age_days.toLocaleString('en-US')} days`} run with no token recorded.</p></div>
       <div class="factor"><span>Implied value</span><b>${money(r.implied)}</b><p>${money(r.base)} base, leaned by growth and maturity.</p></div>
@@ -170,6 +174,7 @@ function openDetail(slug) {
     render();
   });
   render();
+  $('detail').scrollIntoView({ block: 'start' });
 }
 
 // ---------- already launched ----------
