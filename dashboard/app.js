@@ -75,7 +75,8 @@ renderStats();
     `Launch value: log10(value) = ${f.intercept.toFixed(2)} + ${f.slope.toFixed(2)} x log10(TVL)` +
     (R.validation.maturity_kept ? ` ${f.maturity_coef >= 0 ? '+' : '-'} ${Math.abs(f.maturity_coef).toFixed(2)} x log10(1 + years tracked)` : '') +
     `, fitted on ${f.fitted_on} traded tokens. Odds: a logistic read of ${R.odds.peers} dated peers` +
-    ` (kept: ${R.odds.kept_terms.join(', ') || 'none'}). Every coefficient is fitted on this snapshot and tested held-out — the evidence is directly below.`;
+    ` (kept: ${R.odds.kept_terms.join(', ') || 'none'}). Seven-day growth is printed on every row; fitted and tested the same way, it failed every held-out split, so it carries no weight in the price.` +
+    ` Every coefficient is fitted on this snapshot and tested held-out — the evidence is directly below.`;
 }
 
 // ---------- integrity strip (computed from the data, not asserted) ----------
@@ -97,6 +98,7 @@ renderStats();
     [`Values non-increasing`, monotone],
     [`Every farm plan costed with a verdict`, stepsOk],
     [`Control term did not help (no leakage)`, !!controlBehaved],
+    [`7-day growth tested, not kept (held-out)`, v.growth_kept === false],
     [`Printed ranges honest: ${Math.round(v.range_inside_25_75 * 100)}% inside P25-P75`, v.range_inside_25_75 > 0.4],
   ];
   $('strip').innerHTML =
