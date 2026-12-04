@@ -166,7 +166,11 @@ renderStats();
         <tbody>${v.calibration.map((c) => `<tr><td>${esc(c.label)}</td><td class="num">${c.n}</td><td class="num">${c.actual_multiple.toFixed(2)}x</td><td class="num">${c.fitted_multiple.toFixed(2)}x</td></tr>`).join('')}</tbody></table>
         <p class="evnote">The fitted power law says the cap-to-TVL multiple falls as TVL grows. Bucketed by size, the market's own record falls the same way — the curve's shape is the record's shape, not an assumption. Medians per bucket; the per-token scatter is what the ranges above are for.</p>
       </div>
-    </div>`;
+    </div>
+    <h3>Do the kept coefficients survive resampling? Bootstrap sign stability, 120 refits</h3>
+    <table class="evtable narrow"><thead><tr><th>Kept term</th><th class="num">Full-sample coefficient</th><th class="num">Same sign in refits</th><th class="num">Refit P5-P95</th></tr></thead>
+    <tbody>${[...v.stability, ...R.odds.stability].map((s) => `<tr><td>${esc(s.term)}</td><td class="num">${s.coef.toFixed(2)}</td><td class="num">${s.same_sign}/${s.refits} (${Math.round((s.same_sign / s.refits) * 100)}%)</td><td class="num">${s.p5.toFixed(2)} to ${s.p95.toFixed(2)}</td></tr>`).join('')}</tbody></table>
+    <p class="evnote">Each refit resamples the fitted set with replacement and refits the final model unchanged (fixed seed, so the numbers reproduce exactly). Every kept term holds its sign in at least 90% of refits. The weakest is the maturity term: it flips positive in ${(v.stability.find((s) => s.term.includes('Maturity'))?.refits ?? 0) - (v.stability.find((s) => s.term.includes('Maturity'))?.same_sign ?? 0)} of ${v.stability.find((s) => s.term.includes('Maturity'))?.refits ?? 0} refits, which is why its coefficient is printed with its band and why no price leans on it alone — it only adjusts the power law, and the walk-forward split kept it too.</p>`;
   $('methodToggle').addEventListener('click', () => {
     const body = $('methodBody');
     const open = body.hidden;

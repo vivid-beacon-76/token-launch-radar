@@ -112,6 +112,15 @@ export interface FitReport {
   fitted_on: number;
 }
 
+export interface StabilityRow {
+  term: string;
+  coef: number;
+  same_sign: number;
+  refits: number;
+  p5: number;
+  p95: number;
+}
+
 export interface ValidationReport {
   tokenised: number;
   variants: VariantError[];
@@ -125,6 +134,7 @@ export interface ValidationReport {
   range_inside_25_75: number;
   range_inside_10_90: number;
   calibration: { label: string; n: number; actual_multiple: number; fitted_multiple: number }[];
+  stability: StabilityRow[];
 }
 
 export interface OddsVariant {
@@ -144,6 +154,7 @@ export interface OddsReport {
   coefs: { years: number; tvl: number; growth: number; chains: number; catshare: number };
   age_buckets: { label: string; n: number; tokenised: number; rate: number }[];
   calibration: { label: string; n: number; predicted: number; actual: number }[];
+  stability: StabilityRow[];
 }
 
 export interface Bucket {
@@ -239,6 +250,25 @@ function mulberry32(seed: number): () => number {
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Sign stability of one fitted coefficient across bootstrap refits: how many
+ * of the refits gave the coefficient the same sign as the full-sample fit,
+ * with the refits' 5th-95th percentile band. A term whose sign flips under
+ * resampling is a term the record does not really support.
+ */
+function stabilityOf(term: string, coef: number, draws: number[]): StabilityRow {
+  const sorted = [...draws].sort((a, b) => a - b);
+  const same = draws.filter((d) => (coef >= 0 ? d >= 0 : d < 0)).length;
+  return {
+    term,
+    coef: Math.round(coef * 1000) / 1000,
+    same_sign: same,
+    refits: draws.length,
+    p5: Math.round(quantile(sorted, 0.05) * 1000) / 1000,
+    p95: Math.round(quantile(sorted, 0.95) * 1000) / 1000,
   };
 }
 
@@ -504,6 +534,20 @@ export function validateModel(snapshot: Snapshot): Omit<ValidationReport, 'range
       fitted_multiple: round3(median(slice.map((p) => 10 ** predictLog(p, snapshot.as_of, boardModel, boardTerms.category) / p.tvl_usd))),
     });
   }
+  // Sign stability of the board model's coefficients: 120 bootstrap refits
+  // of the ground truth, same terms, fixed seed. Reported for the slope and
+  // for the maturity term, the one fitted term the splits kept.
+  const stabRand = mulberry32(20261203);
+  const slopeDraws: number[] = [];
+  const maturityDraws: number[] = [];
+  for (let b = 0; b < 120; b++) {
+    const resample = truth.map(() => truth[Math.floor(stabRand() * truth.length)]!);
+    const refit = fitModel(resample, snapshot.as_of, boardTerms);
+    slopeDraws.push(refit.slope);
+    if (boardTerms.maturity) maturityDraws.push(refit.maturityCoef);
+  }
+  const stability: StabilityRow[] = [stabilityOf('Power-law slope (log TVL)', boardModel.slope, slopeDraws)];
+  if (boardTerms.maturity) stability.push(stabilityOf('Maturity term', boardModel.maturityCoef, maturityDraws));
   return {
     tokenised: truth.length,
     variants: VARIANTS.map((v, vi) => ({
@@ -521,6 +565,7 @@ export function validateModel(snapshot: Snapshot): Omit<ValidationReport, 'range
     board_fold_b: boardErr(folds[1]!, folds[0]!),
     board_wf: boardErr(dated.slice(0, half), dated.slice(half)),
     calibration,
+    stability,
   };
 }
 
@@ -723,6 +768,20 @@ export function buildOdds(snapshot: Snapshot): { report: OddsReport; fit: Logist
       actual: round3(slice.reduce((a, s) => a + s.y, 0) / slice.length),
     });
   }
+  // Sign stability of the kept odds terms, same discipline as the value
+  // model: 120 bootstrap refits of the dated peers, fixed seed.
+  const oddsStabRand = mulberry32(20261204);
+  const yearsDraws: number[] = [];
+  const catshareDraws: number[] = [];
+  for (let b = 0; b < 120; b++) {
+    const resample = samples.map(() => samples[Math.floor(oddsStabRand() * samples.length)]!);
+    const refit = fitLogistic(resample, mask);
+    if (mask[0]) yearsDraws.push(refit.coefs[0]);
+    if (mask[4]) catshareDraws.push(refit.coefs[4]);
+  }
+  const oddsStability: StabilityRow[] = [];
+  if (mask[0]) oddsStability.push(stabilityOf('Years tracked (logit)', fit.coefs[0], yearsDraws));
+  if (mask[4]) oddsStability.push(stabilityOf('Category token share (logit)', fit.coefs[4], catshareDraws));
   const report: OddsReport = {
     peers: samples.length,
     base_rate: round3(baseRate),
@@ -739,6 +798,7 @@ export function buildOdds(snapshot: Snapshot): { report: OddsReport; fit: Logist
     },
     age_buckets,
     calibration: oddsCalibration,
+    stability: oddsStability,
   };
   return { report, fit };
 }
